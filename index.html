@@ -1101,7 +1101,10 @@ async function loadLogFromCloud() {
     const r = await fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY));
     if (r.ok) {
       const data = await r.json();
-      tipoutLogCache = Array.isArray(data.log) ? data.log : [];
+      // The register's tip-out saves PRACTICE nights into this same log until the MICROS cutover (marked practice:true).
+      // This calculator is still the real tip-out, so a practice night must never count here: not as "this night is
+      // already saved" (the midnight catch-up would skip saving the real one), not in the busser pool total, not in Log.
+      tipoutLogCache = Array.isArray(data.log) ? data.log.filter(function (e) { return !(e && e.practice); }) : [];
       return true;
     }
   } catch (e) { console.error('load log from cloud', e); }
