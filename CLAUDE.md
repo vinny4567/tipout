@@ -45,7 +45,7 @@ Four tabs: **Employees**, **Private Party**, **Settings**, **Report**
 ## Google Sheets Integration
 - Uses Google Apps Script (Code.gs) deployed as web app
 - Script URL stored in Settings tab
-- Secret key: `vtip-9f3k-x82m-p47w`
+- Secret key: kept ONLY on each device (Settings → Google Script Key, localStorage `tipout_google_key`). This repo is PUBLIC — never write the key into any file here.
 - Both save buttons have "Are you sure?" confirmation (first click shows confirmation, reverts after 3s, second click saves)
 
 ## Recent Changes (April 2026)

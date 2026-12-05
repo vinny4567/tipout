@@ -736,6 +736,10 @@
           <label>Google Script URL</label>
           <input type="text" class="setting-input" id="googleScriptUrl" placeholder="Paste your Apps Script web app URL here" oninput="saveSettings()" style="font-size:12px;">
         </div>
+        <div class="setting-item" style="grid-column: 1 / -1;">
+          <label>Google Script Key</label>
+          <input type="password" class="setting-input" id="googleScriptKey" placeholder="The key set in the Apps Script (kept on this device only)" oninput="saveSettings()" autocomplete="off" style="font-size:12px;">
+        </div>
       </div>
       <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
         <button id="testConnBtn" onclick="testGoogleConnection()" style="background:var(--surface2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 14px; font-size:13px; font-weight:700; cursor:pointer;">Test Connection</button>
@@ -1438,7 +1442,7 @@ function sendEmployeeToSheet(name, role) {
       '&name=' + encodeURIComponent(name) +
       '&role=' + encodeURIComponent(role || '') +
       '&callback=' + cbName +
-      '&key=vtip-9f3k-x82m-p47w' +
+      '&key=' + encodeURIComponent(googleKey()) +
       '&t=' + Date.now();
     document.head.appendChild(script);
   } catch(err) {
@@ -1701,15 +1705,25 @@ function saveSettings() {
   // Persist Google Script URL
   const gUrl = document.getElementById('googleScriptUrl');
   if (gUrl) localStorage.setItem('tipout_google_url', gUrl.value);
+  const gKey = document.getElementById('googleScriptKey');
+  if (gKey) localStorage.setItem('tipout_google_key', gKey.value.trim());
   // Persist Busser Pool Mode
   const bpm = document.getElementById('busserPoolMode');
   if (bpm) localStorage.setItem('busserPoolMode', bpm.checked ? '1' : '0');
+}
+
+// The Apps Script key lives ONLY on the device (Settings → Google Script Key). This repo is
+// public, so the key must never be written into this file again.
+function googleKey() {
+  try { return localStorage.getItem('tipout_google_key') || ''; } catch (e) { return ''; }
 }
 
 function loadGoogleUrl() {
   const saved = localStorage.getItem('tipout_google_url');
   const el = document.getElementById('googleScriptUrl');
   if (saved && el) el.value = saved;
+  const kEl = document.getElementById('googleScriptKey');
+  if (kEl) kEl.value = googleKey();
   // Restore Busser Pool Mode
   const bpm = document.getElementById('busserPoolMode');
   if (bpm) bpm.checked = localStorage.getItem('busserPoolMode') === '1';
@@ -2731,7 +2745,7 @@ function clearParty() {
         } else {
           addToSyncQueue(payload, function() {
             statusEl.textContent = navigator.onLine
-              ? 'Sync failed — data saved locally. Check your Apps Script URL in Settings.'
+              ? 'Sync failed — data saved locally. Check the Google Script URL and Key in Settings.'
               : 'You’re offline — data saved locally. Will sync when reconnected.';
             statusEl.style.color = '#ffa726';
             btnText.textContent = 'Saved locally';
@@ -3150,7 +3164,7 @@ function syncToGoogleSheets() {
       // Save to offline queue
       addToSyncQueue(payload, function() {
         statusEl.textContent = navigator.onLine
-          ? 'Sync failed — data saved locally. Check your Apps Script URL in Settings.'
+          ? 'Sync failed — data saved locally. Check the Google Script URL and Key in Settings.'
           : 'You’re offline — data saved locally. Will sync when reconnected.';
         statusEl.style.color = '#ffa726';
         btnText.textContent = 'Saved locally';
@@ -3167,7 +3181,7 @@ function sendToGoogle(url, payload, callback) {
   // though the row had already been written — "Sync failed" on data that saved fine.
   try {
     var encoded = encodeURIComponent(JSON.stringify(payload));
-    var src = url + '?data=' + encoded + '&key=vtip-9f3k-x82m-p47w&t=' + Date.now();
+    var src = url + '?data=' + encoded + '&key=' + encodeURIComponent(googleKey()) + '&t=' + Date.now();
     fetch(src, { method: 'GET', redirect: 'follow' })
       .then(function(r) { return r.text().then(function(t) { return { ok: r.ok, t: t }; }); })
       .then(function(res) {
@@ -3186,7 +3200,7 @@ function sendToGoogleJsonp(url, payload, callback) {
     var encoded = encodeURIComponent(JSON.stringify(payload));
     var script = document.createElement('script');
     var cbName = 'tipoutSyncDone';
-    script.src = url + '?data=' + encoded + '&callback=' + cbName + '&key=vtip-9f3k-x82m-p47w&t=' + Date.now();
+    script.src = url + '?data=' + encoded + '&callback=' + cbName + '&key=' + encodeURIComponent(googleKey()) + '&t=' + Date.now();
     var done = false;
     var timeoutId;
 
@@ -3560,7 +3574,7 @@ function syncDirectTipsToGoogleSheets() {
     } else {
       addToSyncQueue(payload, function() {
         statusEl.textContent = navigator.onLine
-          ? 'Sync failed — data saved locally. Check your Apps Script URL in Settings.'
+          ? 'Sync failed — data saved locally. Check the Google Script URL and Key in Settings.'
           : 'You’re offline — data saved locally. Will sync when reconnected.';
         statusEl.style.color = '#ffa726';
         btnText.textContent = 'Saved locally';
