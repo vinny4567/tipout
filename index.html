@@ -3472,25 +3472,134 @@ function getAllRosterWithRoles() {
   return all;
 }
 
+// ─── EVERYONE ON THE STAFF LIST, not just the tip-out roster (Vinny 12/21) ─────────────
+// "i need that employee search for direct tips to cover everyone in the staff list" — a wedding
+// server (on payroll, never on the tip-out roster) could not be found: this search read only the
+// four tipped roles above. It now also reads the scheduler's WHOLE roster — every app account
+// plus the Paychex master list, the list the back office's Staff is built from.
+//   · NAMES ONLY are kept. That answer also carries phones, pay rates and Paychex ids: they are
+//     dropped the moment it arrives, and the request is marked no-store so neither the browser
+//     nor sw.js writes it to the device (sw.js skips a no-store request).
+//   · A name with anything but letters, spaces, apostrophes, periods and hyphens is dropped —
+//     scheduler sign-up is self-service, and these names are drawn into the page.
+//   · The tip-out roster comes first and wins: its spelling and role are the nightly ones.
+//     Somebody only on the staff list is 'Staff' unless a position of theirs maps to a tipped
+//     role; the Watch Tower's Tips pull files a 'Staff' tip on that person's own row (or
+//     Weddings), as it does any role it doesn't know. No amount or split changes here.
+//   · Read on the first search of a page load, not at every launch. The last good list (names
+//     only) stays on the device, so the search works before the scheduler answers, or offline.
+const SCHEDULER_ALL_URL = 'https://schedule.angeliscatering.com/api/roster/all';
+const STAFF_DIR_KEY = 'tipout_staff_dir';
+var STAFF_NAME_OK = /^[A-Za-z\u00C0-\u024F'\u2019. \-]{2,60}$/;
+var STAFF_ROLES = ['Server', 'Bartender', 'Busser', 'Runner', 'Staff'];
+var staffDirectory = readStaffDirectory();
+var staffDirFetch = null, staffDirFailedAt = 0;
+
+// The scheduler's own keyOf (events-payroll.ts) — O'Hara == OHara, Finn-Connell == Finn Connell,
+// a middle initial ignored — and spaces ignored too, so "La Gace" and "Lagace" are one person.
+function staffKeyOf(name) {
+  return String(name || '').toLowerCase().replace(/['\u2019.]/g, '').replace(/-/g, ' ')
+    .split(/\s+/).filter(function(t) { return t.length > 1; }).join('');
+}
+
+function staffEntryFrom(emp) {
+  if (!emp || typeof emp.name !== 'string') return null;
+  var name = emp.name.trim().replace(/\s+/g, ' ');
+  if (!STAFF_NAME_OK.test(name)) return null;
+  var role = 'Staff';
+  var ps = Array.isArray(emp.positions) ? emp.positions : [];
+  for (var i = 0; i < ps.length; i++) {
+    var r = typeof ps[i] === 'string' ? mapPositionToRole(ps[i]) : null;
+    if (r) { role = r; break; }
+  }
+  return { name: name, role: role, active: emp.active !== false };
+}
+
+function readStaffDirectory() {
+  try {
+    var j = JSON.parse(localStorage.getItem(STAFF_DIR_KEY) || '[]');
+    if (!Array.isArray(j)) return [];
+    return j.filter(function(p) { return p && typeof p.name === 'string' && STAFF_NAME_OK.test(p.name) && STAFF_ROLES.indexOf(p.role) >= 0; })
+      .map(function(p) { return { name: p.name, role: p.role, active: p.active !== false }; });
+  } catch (e) { return []; }
+}
+
+function loadStaffDirectory() {
+  if (staffDirFetch) return staffDirFetch;                       // one read per page load
+  if (!SCHEDULER_API_KEY || Date.now() - staffDirFailedAt < 60000) return Promise.resolve(false);
+  staffDirFetch = fetch(SCHEDULER_ALL_URL, { headers: { 'x-api-key': SCHEDULER_API_KEY }, cache: 'no-store' })
+    .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function(j) {
+      var out = (j && Array.isArray(j.employees) ? j.employees : []).map(staffEntryFrom).filter(Boolean);
+      if (!out.length) throw new Error('no names in the answer');  // never swap a good list for nothing
+      staffDirectory = out;
+      try { localStorage.setItem(STAFF_DIR_KEY, JSON.stringify(out)); } catch (e) {}
+      var box = document.getElementById('directSearch');
+      if (box && box.value.trim()) filterDirectNames();           // the list he is looking at, updated
+      return true;
+    })
+    .catch(function(err) {
+      console.log('loadStaffDirectory: ' + (err && err.message));
+      staffDirFetch = null;
+      staffDirFailedAt = Date.now();                               // no retry on every keystroke
+      return false;
+    });
+  return staffDirFetch;
+}
+
+function getDirectTipPeople() {
+  var people = getAllRosterWithRoles();
+  var seen = {};
+  people.forEach(function(p) { seen[staffKeyOf(p.name)] = true; });
+  var later = [];
+  staffDirectory.forEach(function(p) {
+    var k = staffKeyOf(p.name);
+    if (!k || seen[k]) return;
+    seen[k] = true;
+    (p.active ? people : later).push({ name: p.name, role: p.role });
+  });
+  return people.concat(later);                                     // off the schedule: last
+}
+
 function filterDirectNames() {
   var q = document.getElementById('directSearch').value.trim().toLowerCase();
   var resultsEl = document.getElementById('directSearchResults');
   if (!q) { resultsEl.style.display = 'none'; return; }
-  var all = getAllRosterWithRoles();
-  var matches = all.filter(function(p) { return p.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 10);
+  loadStaffDirectory();
+  var matches = getDirectTipPeople().filter(function(p) { return p.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 10);
   if (matches.length === 0) { resultsEl.style.display = 'none'; return; }
-  var html = '';
+  // Built as elements, never as an HTML string: a name is text, whatever it holds.
+  resultsEl.textContent = '';
   matches.forEach(function(p) {
-    html += '<div onclick="selectDirectName(\'' + p.name.replace(/'/g, "\\'") + '\',\'' + p.role + '\')" style="padding:8px 12px; cursor:pointer; border-bottom:1px solid var(--border); color:var(--text); font-size:14px;"><span>' + p.name + '</span><span style="float:right; font-size:11px; color:var(--text-muted);">' + p.role + '</span></div>';
+    var row = document.createElement('div');
+    row.style.cssText = 'padding:8px 12px; cursor:pointer; border-bottom:1px solid var(--border); color:var(--text); font-size:14px;';
+    var nm = document.createElement('span');
+    nm.textContent = p.name;
+    var rl = document.createElement('span');
+    rl.style.cssText = 'float:right; font-size:11px; color:var(--text-muted);';
+    rl.textContent = p.role;
+    row.appendChild(nm);
+    row.appendChild(rl);
+    row.addEventListener('click', function() { selectDirectName(p.name, p.role); });
+    resultsEl.appendChild(row);
   });
-  resultsEl.innerHTML = html;
   resultsEl.style.display = 'block';
 }
 
 function selectDirectName(name, role) {
   directSelectedName = name;
   directSelectedRole = role;
-  document.getElementById('directSelected').innerHTML = '<span style="color:var(--text); font-weight:600;">' + name + '</span> <span style="color:var(--text-muted); font-size:12px;">(' + role + ')</span>';
+  var sel = document.getElementById('directSelected');
+  sel.textContent = '';
+  var nm = document.createElement('span');
+  nm.style.cssText = 'color:var(--text); font-weight:600;';
+  nm.textContent = name;
+  var rl = document.createElement('span');
+  rl.style.cssText = 'color:var(--text-muted); font-size:12px;';
+  rl.textContent = '(' + role + ')';
+  sel.appendChild(nm);
+  sel.appendChild(document.createTextNode(' '));
+  sel.appendChild(rl);
   document.getElementById('directSearch').value = '';
   document.getElementById('directSearchResults').style.display = 'none';
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tipout-v4';
+const CACHE_NAME = 'tipout-v5';   // v5 (12/21): drops anything an older worker kept of a no-store read
 
 self.addEventListener('install', e => {
     self.skipWaiting();
@@ -37,9 +37,15 @@ self.addEventListener('fetch', e => {
     }
     e.respondWith(
           fetch(req).then(resp => {
-                  // Network succeeded - cache the fresh response and return it
-                                      const clone = resp.clone();
-                  caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
+                  // Network succeeded - cache the fresh response and return it.
+                  // ⚠️ NOT a request the page marked no-store: the direct-tip staff list
+                  // (index.html loadStaffDirectory) arrives with phones, pay rates and Paychex
+                  // ids, and must never be written to this device's cache. Its address is
+                  // checked as well, for a browser that doesn't pass the no-store mark on.
+                  if (e.request.cache !== 'no-store' && !/\/api\/roster\/all(\?|$)/.test(e.request.url)) {
+                      const clone = resp.clone();
+                      caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
+                  }
                   return resp;
           }).catch(() => {
                   // Network failed - fall back to cache (offline support)
