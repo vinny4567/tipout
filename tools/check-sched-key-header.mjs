@@ -68,7 +68,7 @@ if (AK && SF && SW) {
     ok('…the second is the same address plus key= with the same value, and without the header', !!bu && bu.origin + bu.pathname === SCHED + '/api/roster/today' && [...bu.searchParams].length === 1 &&
       bu.searchParams.get('key') === KEY && hdr(b.o, 'x-api-key') === null && hdr(a.o, 'x-api-key') === KEY, { u: b && b.u });
     const el = pg.els['sched-key-warn'];
-    ok('⭐ …and a red line says the new way failed and to tell Jarvis, with the feed\'s path', !!el && pg.body.length === 1 && /did not work/.test(el.textContent) && /tell Jarvis/.test(el.textContent) && el.textContent.includes('/api/roster/today'), el && el.textContent);
+    ok('⭐ …and a red line says the new way failed and to tell Vinny (the hosts use this page at night; "Jarvis" means nothing to them), with the feed\'s path', !!el && pg.body.length === 1 && /did not work/.test(el.textContent) && /Please tell Vinny\.$/.test(el.textContent) && !/Jarvis/.test(el.textContent) && el.textContent.includes('/api/roster/today'), el && el.textContent);
     ok('…which never shows the key, in the line or in the console', !!el && !el.textContent.includes(KEY) && pg.logged.length === 1 && !pg.logged.join(' ').includes(KEY), { line: el && el.textContent, logged: pg.logged });
     const R2 = recorder({ status: 401 }, { status: 200 }); await run(() => make(pg, R2.f, KEY)(SCHED + '/api/tipout-log'));
     ok('a second fallback reuses the same red line (one on the page, now naming the latest feed)', pg.body.length === 1 && !!pg.els['sched-key-warn'] && pg.els['sched-key-warn'].textContent.includes('/api/tipout-log'), pg.body.length);
