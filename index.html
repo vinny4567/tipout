@@ -1098,11 +1098,44 @@ const SCHEDULER_EMPLOYEES_URL = 'https://schedule.angeliscatering.com/api/roster
 // Same-origin iframes share localStorage, so this works embedded in the Control Tower's Tipout tab.
 const SCHEDULER_API_KEY = (function(){try{return localStorage.getItem('ct_sched_key')||''}catch(e){return ''}})();
 const TIPOUT_LOG_URL = 'https://restaurant-scheduler-hh5e.onrender.com/api/tipout-log';
+// ⛔ H7 step 1 (Jarvis 12/23): the staff scheduler gets the Schedule key as x-api-key, never in the address. An address is
+// kept in browser history, in this app's offline cache (sw.js keeps the answers it fetches) and in the server's request
+// logs. The scheduler takes both forms until the drain step. Until the contract step, a READ whose header form is refused
+// (401) or can't be sent (a TypeError, such as a failed pre-request) is asked ONCE more the old way, and a red line says
+// so; a write is never asked twice. The key is the same value the old code put in ?key= (SCHEDULER_API_KEY), sent only
+// when it is plain printable text, the only kind a header can carry. tools/check-sched-key-header.mjs runs all of it.
+function schedAsciiKey(k){return /^[\x21-\x7e]+$/.test(k||'')?k:''}
+async function schedFetch(url,opts){
+  let u=null;try{u=new URL(url)}catch(e){}
+  if(!u||u.origin!=='https://restaurant-scheduler-hh5e.onrender.com'||u.searchParams.has('key'))throw new Error('bad url');
+  const k=schedAsciiKey(SCHEDULER_API_KEY);
+  const h=new Headers((opts&&opts.headers)||{});if(k)h.set('x-api-key',k);
+  const o={...(opts||{}),headers:h};
+  const isGet=!o.method||String(o.method).toUpperCase()==='GET';
+  let r=null,err=null;
+  try{r=await fetch(url,o)}catch(e){err=e}
+  if(!k||!isGet||(r&&r.status!==401)){if(err)throw err;return r}
+  const old=new URL(url);old.searchParams.set('key',k);
+  const h2=new Headers(h);h2.delete('x-api-key');
+  let r2;
+  try{r2=await fetch(String(old),{...o,headers:h2})}catch(e2){if(err)throw err;return r}
+  if(r2.ok)schedKeyWarn(u.pathname);
+  return r2;
+}
+function schedKeyWarn(path){
+  try{console.warn('[schedFetch] the x-api-key header did not work for '+path+'; the key went in the address instead');}catch(e){}
+  try{let el=document.getElementById('sched-key-warn');
+    if(!el){el=document.createElement('div');el.id='sched-key-warn';el.title='Click to hide';
+      el.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:10000;background:#7f1d1d;color:#fff;border-radius:10px;padding:10px 14px;font:600 13px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer';
+      el.onclick=()=>el.remove();document.body.appendChild(el)}
+    el.textContent='⚠ Tip-out, staff app ('+path+'): the new way of sending the Schedule key did not work, so it used the old way. Everything still loaded. Please tell Jarvis.';
+  }catch(e){}
+}
 // Cloud copy of the saved-report log (so it's the same on every device, never wiped)
 let tipoutLogCache = null;
 async function loadLogFromCloud() {
   try {
-    const r = await fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY));
+    const r = await schedFetch(TIPOUT_LOG_URL);
     if (r.ok) {
       const data = await r.json();
       // The register's tip-out saves PRACTICE nights into this same log until the MICROS cutover (marked practice:true).
@@ -1124,7 +1157,7 @@ async function migrateLocalLogToCloud() {
     if (!e.id) e.id = 'Lmig' + String(e.savedAt || e.date || i).replace(/[^a-zA-Z0-9]/g, '');
   });
   try {
-    const r = await fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY), {
+    const r = await schedFetch(TIPOUT_LOG_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ entries: local }),
@@ -1251,7 +1284,7 @@ async function loadTodaysSchedule() {
   status.style.color = 'var(--text-dim)';
 
   try {
-    const res = await fetch(SCHEDULER_ROSTER_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY), { method: 'GET' });
+    const res = await schedFetch(SCHEDULER_ROSTER_URL, { method: 'GET' });
     if (!res.ok) {
       const errText = await res.text();
       throw new Error('HTTP ' + res.status + ' — ' + errText.substring(0, 100));
@@ -3332,7 +3365,7 @@ function _draftEntryFor(dateMDY) {
 function _persistFinalEntry(entry) {
   entry.id = 'La' + Date.now() + Math.random().toString(36).slice(2, 7);
   entry.autoSaved = true;
-  return fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY), {
+  return schedFetch(TIPOUT_LOG_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry), keepalive: true
   }).then(function (r) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -3782,7 +3815,7 @@ function saveToLog() {
 
   entry.id = 'L' + Date.now() + Math.random().toString(36).slice(2, 7);
   // Save to the cloud so the log is the same on every device
-  fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY), {
+  schedFetch(TIPOUT_LOG_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(entry),
@@ -3821,7 +3854,7 @@ function deleteDraftForDate(date) {
   if (!id) return;
   setDraftId(date, null);
   _lastDraftHash = '';
-  fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY) + '&id=' + encodeURIComponent(id), { method: 'DELETE' }).catch(function () {});
+  schedFetch(TIPOUT_LOG_URL + '?id=' + encodeURIComponent(id), { method: 'DELETE' }).catch(function () {});
 }
 function setBackupStatus(state) {
   var el = document.getElementById('backupStatus');
@@ -3845,7 +3878,7 @@ function autosaveDraft() {
   var newId = 'D' + Date.now() + Math.random().toString(36).slice(2, 6);
   entry.id = newId;
   setBackupStatus('saving');
-  fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY), {
+  schedFetch(TIPOUT_LOG_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry)
   }).then(function (r) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -3855,7 +3888,7 @@ function autosaveDraft() {
     // Drop the previous draft for this night only AFTER the new one is saved,
     // so there's never a moment with no backup.
     if (oldId && oldId !== newId) {
-      fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY) + '&id=' + encodeURIComponent(oldId), { method: 'DELETE' }).catch(function () {});
+      schedFetch(TIPOUT_LOG_URL + '?id=' + encodeURIComponent(oldId), { method: 'DELETE' }).catch(function () {});
     }
     setBackupStatus('ok');
   }).catch(function () { setBackupStatus('error'); });
@@ -3883,7 +3916,7 @@ function flushOldDayBackup(oldEmployees, oldDateISO) {
     entry.id = 'D' + Date.now() + Math.random().toString(36).slice(2, 6);
     entry.autoBackup = true;
     setDraftId(oldDate, entry.id);
-    fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY), {
+    schedFetch(TIPOUT_LOG_URL, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry), keepalive: true
     }).catch(function () {});
   } catch (e) {}
@@ -4020,7 +4053,7 @@ function balLogHTML(entry) {
 
 function deleteLogEntry(id) {
   if (!confirm('Delete this log entry?')) return;
-  fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY) + '&id=' + encodeURIComponent(id), { method: 'DELETE' })
+  schedFetch(TIPOUT_LOG_URL + '?id=' + encodeURIComponent(id), { method: 'DELETE' })
     .catch(function () {});
   tipoutLogCache = (tipoutLogCache || []).filter(function (e) { return e.id !== id; });
   renderLog();
@@ -4031,7 +4064,7 @@ async function clearLog() {
   var entries = (tipoutLogCache || []).slice();
   for (var i = 0; i < entries.length; i++) {
     try {
-      await fetch(TIPOUT_LOG_URL + '?key=' + encodeURIComponent(SCHEDULER_API_KEY) + '&id=' + encodeURIComponent(entries[i].id), { method: 'DELETE' });
+      await schedFetch(TIPOUT_LOG_URL + '?id=' + encodeURIComponent(entries[i].id), { method: 'DELETE' });
     } catch (e) {}
   }
   tipoutLogCache = [];
