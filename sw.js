@@ -1,4 +1,5 @@
-const CACHE_NAME = 'tipout-v5';   // v5 (12/21): drops anything an older worker kept of a no-store read
+const CACHE_NAME = 'tipout-v6';   // v6 (12/23): drops every answer kept under an address that carried the Schedule key
+                                  // (?key=, before H7); v5 (12/21): drops anything an older worker kept of a no-store read
 
 self.addEventListener('install', e => {
     self.skipWaiting();
