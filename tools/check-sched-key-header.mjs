@@ -35,7 +35,7 @@ const page = () => {
   };
   return { localStorage: { getItem: () => 'tipsched-NOT-this-one' }, console: { warn: (...a) => logged.push(a.map(String).join(' ')) }, document, logged, body, els };
 };
-const AK = line('function schedAsciiKey(k){'), SF = brace('async function schedFetch(url,opts){'), SW = brace('function schedKeyWarn(path){');
+const AK = line('function schedAsciiKey(k){'), SF = brace('async function schedFetch(url,opts){'), SW = brace('function schedKeyWarn(');
 const make = (pg, f, key) => new Function('SCHEDULER_API_KEY', 'localStorage', 'fetch', 'console', 'document', 'Headers', 'URL', AK + '\n' + SF + '\n' + SW + '\nreturn schedFetch;')(key, pg.localStorage, f, pg.console, pg.document, Headers, URL);
 
 console.log('A. schedFetch: the Schedule key in x-api-key, never in the address');
@@ -49,10 +49,13 @@ if (AK && SF && SW) {
     const g = R.rec[0] || { o: {} };
     ok('a caller\'s own method, headers, body and keepalive are kept beside x-api-key', g.o.method === 'POST' && hdr(g.o, 'content-type') === 'application/json' && g.o.body === '{"a":1}' && g.o.keepalive === true && hdr(g.o, 'x-api-key') === KEY, { method: g.o.method, keepalive: g.o.keepalive }); }
   { const pg = page(), R = recorder({ status: 401 }); const r = await run(() => make(pg, R.f, '')(U));
-    ok('no key saved: nothing goes as a key and nothing is asked twice; the 401 comes back (as before)', !r.err && r.v.status === 401 && R.rec.length === 1 && hdr(R.rec[0].o, 'x-api-key') === null, { n: R.rec.length }); }
+    ok('no key saved: nothing goes as a key and nothing is asked twice; the 401 comes back, with no red line (as before)', !r.err && r.v.status === 401 && R.rec.length === 1 && hdr(R.rec[0].o, 'x-api-key') === null && !pg.els['sched-key-warn'], { n: R.rec.length, line: !!pg.els['sched-key-warn'] }); }
   for (const [label, v] of [['iOS "…"', 'tipsched-Ab3…'], ['a curly quote', 'tipsched-\u201cAb3\u201d'], ['a space inside', 'tipsched-Ab 3'], ['a newline', 'tipsched-Ab3\n'], ['a Latin-1 letter', 'tipsched-Ab3\u00e9']]) {
     const pg = page(), R = recorder({ status: 401 }); const r = await run(() => make(pg, R.f, v)(U));
     ok('a saved key with ' + label + ' goes as NO key: no TypeError, one ask, the 401 back', !r.err && r.v.status === 401 && R.rec.length === 1 && hdr(R.rec[0].o, 'x-api-key') === null, { err: r.err, n: R.rec.length });
+    const el = pg.els['sched-key-warn'];
+    ok('⭐ …and, not silently, a red line says the key saved on this device has a character the new way can\'t send (never the key itself)', !!el && /has a character the new way can't send/.test(el.textContent) && el.textContent.includes('/api/roster/today') &&
+      /Please tell Vinny\.$/.test(el.textContent) && !el.textContent.includes(v) && pg.logged.length === 1 && !pg.logged.join(' ').includes(v), { line: el && el.textContent, logged: pg.logged });
   }
   for (const [label, u] of [['another host', 'https://evil.test/api/tipout-log'], ['a look-alike host', SCHED + '.evil.test/api/tipout-log'], ['plain http', 'http://restaurant-scheduler-hh5e.onrender.com/api/tipout-log'],
     ['the other scheduler address (it already sends its own header; not through here)', 'https://schedule.angeliscatering.com/api/roster/employees'],

@@ -46,7 +46,7 @@ const pageFetch = async (url, opts = {}) => {
 };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 // the real schedFetch, with just enough page for the red line
-const AK = line('function schedAsciiKey(k){'), SF = brace('async function schedFetch(url,opts){'), SW = brace('function schedKeyWarn(path){');
+const AK = line('function schedAsciiKey(k){'), SF = brace('async function schedFetch(url,opts){'), SW = brace('function schedKeyWarn(');
 const page = () => { const els = {}; return { els, document: { getElementById: (id) => els[id] || null, createElement: () => ({ style: {}, set id(v) { this._id = v; els[v] = this; }, get id() { return this._id; }, remove() { delete els[this._id]; } }), body: { appendChild: (el) => { els[el.id] = el; } } }, console: { warn() {} } }; };
 const make = (pg) => new Function('SCHEDULER_API_KEY', 'fetch', 'console', 'document', 'Headers', 'URL', AK + '\n' + SF + '\n' + SW + '\nreturn schedFetch;')(KEY, pageFetch, pg.console, pg.document, Headers, URL);
 const run = async (fn) => { try { return { v: await fn() }; } catch (e) { return { err: String((e && e.message) || e), name: e && e.name }; } };
