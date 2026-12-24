@@ -145,7 +145,7 @@ console.log('\n4. sw.js: the staff list is never written to the device\'s cache'
   const puts = [], deletes = [], handlers = {};
   const ctx = vm.createContext({
     self: { addEventListener: (t, f) => { handlers[t] = f; }, skipWaiting() {}, clients: { claim() {} } },
-    caches: { open: () => Promise.resolve({ put: (req) => { puts.push(req.url); } }), keys: () => Promise.resolve(['tipout-v4', 'tipout-v5', 'tipout-v6']),
+    caches: { open: () => Promise.resolve({ put: (req) => { puts.push(req.url); } }), keys: () => Promise.resolve(['tipout-v4', 'tipout-v5', 'tipout-v6', 'tipout-v7']),
       delete: (k) => { deletes.push(k); return Promise.resolve(true); }, match: () => Promise.resolve(undefined) },
     fetch: () => Promise.resolve({ clone() { return {}; } }), Request: function (r) { return r; }, Promise, console,
   });
@@ -158,7 +158,7 @@ console.log('\n4. sw.js: the staff list is never written to the device\'s cache'
   eq(puts, ['https://vinny4567.github.io/tipout/manifest.json', 'https://schedule.angeliscatering.com/api/roster/employees'],
     'a no-store read and the staff-list address are not cached; everything else is, as before');
   let w; handlers.activate({ waitUntil: (p) => { w = p; } }); await w;
-  eq(deletes, ['tipout-v4', 'tipout-v5'], 'the new worker clears the old caches (anything an older worker kept), and keeps its own');
+  eq(deletes, ['tipout-v4', 'tipout-v5', 'tipout-v6'], 'the new worker clears the old caches (anything an older worker kept), and keeps its own');
 }
 
 console.log('\n' + (fails ? fails + ' FAIL, ' : '') + oks + ' ok');

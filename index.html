@@ -1079,11 +1079,31 @@ function todayKey() {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
 
+// THE SERVICE NIGHT (3 AM rule). A busy close runs past midnight, so 12:20 AM on the 25th is still the 24th's night.
+// The report date already rolls at 3 AM (scheduleMidnightUpdate). The screen's stamp below and init()'s new-day check
+// follow the same rule. Before 12/24, the stamp was the CALENDAR day of the last edit. A figure fixed at 12:20 AM
+// therefore stamped the 24th's crew as the 25th's, and the reload or resume on the 26th filed that crew as a FINAL
+// for the closed 25th, so the night was paid twice (Jarvis, 12/24: check-christmas.mjs).
+function serviceDayKey() {
+  var d = new Date();
+  if (d.getHours() < 3) d.setDate(d.getDate() - 1);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+// The night the screen holds: the service night of its last edit, as YYYY-MM-DD ('' on a device that has never stamped
+// one). screenNightMDY gives the same night as MM/DD/YYYY, a log entry's date format.
+function screenNightISO() {
+  try { return localStorage.getItem('employeesDate') || ''; } catch (e) { return ''; }
+}
+function screenNightMDY() {
+  var p = screenNightISO().split('-');
+  return p.length === 3 ? (p[1] + '/' + p[2] + '/' + p[0]) : '';
+}
+
 function persistEmployees() {
   try {
     localStorage.setItem('employees', JSON.stringify(employees));
     localStorage.setItem('nextId', String(nextId));
-    localStorage.setItem('employeesDate', todayKey());
+    localStorage.setItem('employeesDate', serviceDayKey());
   } catch(e) {}
 }
 
@@ -1350,8 +1370,10 @@ async function loadTodaysSchedule() {
 }
 
 function init() {
-  const now = new Date();
-  const today = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0');
+  // The service night, not the calendar day (serviceDayKey). A reload at 12:30 AM is still the night being closed: it
+  // keeps the screen and its date. The next afternoon's reload is a new day even when a figure was fixed after
+  // midnight, so last night's crew is cleared, and backed up under its own night.
+  const today = serviceDayKey();
   document.getElementById('reportDate').value = today;
   updateDateDisplay();
 
@@ -3385,6 +3407,12 @@ function _persistFinalEntry(entry) {
 //   shift, not yesterday's.
 // - Skip entirely if a non-draft entry already exists for the target date (never
 //   overwrite a manual Save to Log).
+// ⛔ NEVER FILE A NIGHT UNDER ANOTHER DATE (Jarvis's sweep H1, 12/24). The rollover branch used to file the live
+//   screen and then set entry.date = justEnded. After a CLOSED day (Mondays, Christmas) the screen still holds the
+//   last night worked, because the day reset only runs on a full load. So Sunday's whole night was filed again as
+//   Monday's FINAL, and the Watch Tower pays any date in the period. The live screen is now filed only for the night
+//   it was entered for: its stamp (screenNightMDY, the service night of its last edit) AND its report date must both
+//   be justEnded. Otherwise only a draft already dated justEnded is promoted, and nothing is ever re-dated.
 var _mdyLastSeen = _mdyToday();
 var _catchupInFlight = false;
 async function runMidnightCatchup() {
@@ -3398,19 +3426,20 @@ async function runMidnightCatchup() {
     _mdyLastSeen = now;
     if (_hasFinalEntryFor(justEnded)) return;              // already saved manually
     var entry = null;
-    if (rolledOver) {
-      // Fresh rollover — live state still holds the just-ended crew (day-reset
-      // cleanup only runs on a full page load, not on visibility resume)
+    if (rolledOver && screenNightMDY() === justEnded) {
+      // Fresh rollover, and the screen was entered for the night that just ended (day-reset cleanup only runs on a
+      // full page load, not on visibility resume, so after a closed day the screen holds an EARLIER night: skipped).
       try { entry = buildLogEntry(false); } catch (e) {}
+      if (entry && entry.date !== justEnded) entry = null;   // the report date has moved on (3 AM): never re-date it
     }
     if (!entry) {
-      // Fall back to promoting yesterday's autosave draft
+      // Fall back to promoting yesterday's autosave draft: only one already dated that exact night
       var d = _draftEntryFor(justEnded);
       if (!d) return;
       entry = JSON.parse(JSON.stringify(d));
       delete entry.draft; delete entry.id;
     }
-    entry.date = justEnded;
+    if (entry.date !== justEnded) return;                    // both paths above are dated justEnded; never re-date
     entry.savedAt = new Date().toISOString();
     await _persistFinalEntry(entry);
     try { renderLog(); } catch (e) {}
@@ -3760,8 +3789,10 @@ function balLogSnapshot(dateStr) {
 
 // Build the log entry for the current night (server/bar/busser/runner/party/
 // direct + pools). Returns null when there's nothing entered. Shared by the
-// manual "Save to Log" and the autosave failsafe (isDraft=true tags it).
-function buildLogEntry(isDraft) {
+// manual "Save to Log" and the autosave failsafe (isDraft=true tags it). forDateISO (YYYY-MM-DD) builds it for that
+// night instead of the report date, so the new-day flush backs up last night's crew built under last night's date
+// rather than built for today and re-dated (never re-date an entry).
+function buildLogEntry(isDraft, forDateISO) {
   var data = calculate();
   var s = data.settings;
   var hasEmpData = employees.some(function(e) { return e.name && (e.svcChg > 0 || e.cash > 0 || e.hours > 0); });
@@ -3769,7 +3800,8 @@ function buildLogEntry(isDraft) {
   var hasPartyData = partyTipVal > 0 && Array.isArray(partyEmps) && partyEmps.some(function(e) { return e.name; });
   var hasDirectData = (directTips || []).length > 0;
 
-  var d = s.date ? new Date(s.date + 'T12:00:00') : new Date();
+  var forDay = forDateISO || s.date;
+  var d = forDay ? new Date(forDay + 'T12:00:00') : new Date();
   var dateStr = (d.getMonth()+1).toString().padStart(2,'0') + '/' + d.getDate().toString().padStart(2,'0') + '/' + d.getFullYear();
 
   // A finished balance sheet is a night's worth of work on its own — if a host
@@ -3874,6 +3906,14 @@ function autosaveDraft() {
   var entry;
   try { entry = buildLogEntry(true); } catch (e) { return; }
   if (!entry) return;   // nothing entered yet
+  // A screen holds ONE night: the one its last edit was made on (screenNightISO). At 3 AM the report date rolls to the
+  // new day while a screen nobody has touched since still holds last night. Backing that up under the new date would
+  // put last night's money on a night nobody worked, and the Watch Tower pays a draft when a date has no final. So a
+  // report date LATER than the screen's night backs nothing up until the screen is edited for the new night, and the
+  // badge goes away so it never claims a backup that isn't happening. A date picked by hand for an EARLIER night (a
+  // missed night typed up the next day) is still backed up under that night, as before.
+  var heldISO = screenNightISO(), q = entry.date.split('/');
+  if (heldISO && q.length === 3 && (q[2] + '-' + q[0] + '-' + q[1]) > heldISO) { setBackupStatus(null); return; }
   var hash = JSON.stringify([entry.servers, entry.bartenders, entry.bussers, entry.runners, entry.party, entry.partyTotal, entry.direct, entry.pools]);
   if (hash === _lastDraftHash) return;   // unchanged since last draft
   var date = entry.date;
@@ -3911,10 +3951,9 @@ function flushOldDayBackup(oldEmployees, oldDateISO) {
     var prev = employees;
     employees = oldEmployees;
     var entry = null;
-    try { entry = buildLogEntry(true); } catch (e) {}
+    try { entry = buildLogEntry(true, oldDateISO); } catch (e) {}   // built for its own night (the stamp: a service night)
     employees = prev;
-    if (!entry) return;
-    entry.date = oldDate;
+    if (!entry || entry.date !== oldDate) return;                    // never re-date
     entry.id = 'D' + Date.now() + Math.random().toString(36).slice(2, 6);
     entry.autoBackup = true;
     setDraftId(oldDate, entry.id);

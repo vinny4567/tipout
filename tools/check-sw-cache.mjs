@@ -5,6 +5,7 @@
 //   - the header read finds nothing cached under the keyless address yet, and fails (a TypeError);
 //   - the old-way retry goes through sw.js, whose network fetch fails too, so it answers from the OLD v5 entry;
 //   - that answer is ok, so a red line says the header way didn't work, when nothing is wrong with it.
+// (12/24: the name is now tipout-v7, for the closed-day fix; activate clears v6 and v5 alike.)
 // v6 makes the new worker delete tipout-v5 on activate. That takes away the false red line, and with it every answer
 // stored under an address that carried the key.
 //
@@ -52,7 +53,7 @@ const make = (pg) => new Function('SCHEDULER_API_KEY', 'fetch', 'console', 'docu
 const run = async (fn) => { try { return { v: await fn() }; } catch (e) { return { err: String((e && e.message) || e), name: e && e.name }; } };
 
 ok('(sw.js loads with its activate and fetch handlers; the log address and schedFetch are where this check expects them)', loaded && !!handlers.activate && !!handlers.fetch && !!LOG && !!AK && !!SF && !!SW, { loaded, LOG });
-ok('⭐ the worker\'s cache is tipout-v6 (v5 held answers kept under ?key= addresses)', CACHE_NAME === 'tipout-v6', CACHE_NAME);
+ok('⭐ the worker\'s cache is tipout-v7 (v5 held answers kept under ?key= addresses; v7, 12/24, brings the closed-day fix and clears v6 too)', CACHE_NAME === 'tipout-v7', CACHE_NAME);
 if (loaded && handlers.activate && handlers.fetch && LOG && AK && SF && SW) {
   // a device as the old page left it: the log answer kept under the address that carried the key
   store.set('tipout-v4', new Map([['https://vinny4567.github.io/tipout/', answer('v4 page')]]));

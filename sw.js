@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tipout-v6';   // v6 (12/23): drops every answer kept under an address that carried the Schedule key
+const CACHE_NAME = 'tipout-v7';   // v7 (12/24): the closed-day fix (Jarvis's sweep H1) reaches every device; v6 (12/23): drops every answer kept under an address that carried the Schedule key
                                   // (?key=, before H7); v5 (12/21): drops anything an older worker kept of a no-store read
 
 self.addEventListener('install', e => {
