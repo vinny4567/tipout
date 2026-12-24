@@ -113,6 +113,21 @@ console.log('\n5. the service night: a close past midnight stays on its night');
   ok(r.run('employees.filter(function(e){return e.name}).length') === 0 && r.el('reportDate').value === '2026-12-19', 'the next afternoon\'s reload is a new day: last night\'s crew is cleared, though a figure was fixed after midnight');
 }
 {
+  // The 3 AM line itself (Jarvis's G10, 12/24: `< 3` → `< 2` survived). 2:30 AM is still the night before; 3:30 AM is the new day.
+  const onScreen = (q) => q.run('employees.filter(function(e){return e.name}).map(function(e){return e.name+" "+e.svcChg}).join(", ")');
+  const p = await loadPage({ now: '2026-12-18T16:00:00', store: { busserPoolMode: '1' } });
+  enter(p, crew(400, 300));
+  await p.setNow('2026-12-19T02:30:00'); fix(p, 420);
+  ok(p.ls.employeesDate === '2026-12-18', '⛔ an edit at 2:30 AM still stamps the night before (the line is 3 AM, not 2 AM)', p.ls.employeesDate);
+  const q = await reload(p, '2026-12-19T02:30:30');
+  ok(onScreen(q) === 'Server Alpha 420, Server Echo 300, Bar Bravo 0, Runner Delta 0' && q.el('reportDate').value === '2026-12-18', '⛔ a reload at 2:30 AM keeps the screen and its date', onScreen(q) + ' · ' + q.el('reportDate').value);
+  const r = await reload(p, '2026-12-19T03:30:00');
+  ok(onScreen(r) === '' && r.el('reportDate').value === '2026-12-19' && r.backend.log.every((e) => e.date !== '12/19/2026'), '⛔ a reload at 3:30 AM is the new day: the crew is cleared, and nothing of it goes under the new date', onScreen(r) + ' · ' + r.el('reportDate').value);
+  const s = await loadPage({ now: '2026-12-19T03:30:00', store: { busserPoolMode: '1' } });
+  enter(s, crew(10, 20));
+  ok(s.ls.employeesDate === '2026-12-19', '⛔ an edit at 3:30 AM stamps the new day (the line is 3 AM, not 4 AM)', s.ls.employeesDate);
+}
+{
   // offline all night (no drafts reached the cloud), a figure fixed after midnight, Save forgotten; reloaded online the next day
   const p = await loadPage({ now: '2026-12-18T16:00:00', store: { busserPoolMode: '1' }, failWrites: true });
   enter(p, crew(400, 300));
